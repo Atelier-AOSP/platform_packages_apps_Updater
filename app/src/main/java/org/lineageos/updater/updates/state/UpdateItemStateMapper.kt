@@ -6,6 +6,7 @@
 package org.lineageos.updater.updates.state
 
 import android.content.Context
+import android.icu.text.NumberFormat
 import android.os.Build
 import android.text.format.Formatter
 import org.lineageos.updater.R
@@ -20,6 +21,8 @@ import org.lineageos.updater.util.InstallUtils
 import org.lineageos.updater.util.NetworkMonitor.NetworkState
 import org.lineageos.updater.util.StringUtil
 
+private const val CAPTION_SEPARATOR = " · "
+
 class UpdateItemStateMapper(
     private val context: Context,
     private val updaterController: UpdaterController,
@@ -30,33 +33,52 @@ class UpdateItemStateMapper(
         val state = UpdateOperationState.from(updaterController, update)
         val canStreamUpdate = InstallUtils.canStreamUpdate(update, streamUpdatesEnabled)
 
-        val progress = when {
-            state.isDownloading -> {
-                if (update.status == UpdateStatus.STARTING) {
-                    ProgressState.Indeterminate
-                } else {
-                    ProgressState.Determinate(
-                        percent = update.progress.toFloat(),
-                        downloadedSize = downloadedSize(update),
-                        eta = update.eta.takeIf { it > 0 }
-                            ?.let { StringUtil.formatETA(context, it * 1000).toString() }
-                            ?: "",
-                    )
-                }
-            }
+        val fileSize = Formatter.formatShortFileSize(context, update.fileSize)
+        val downloadPercent = update.progress.toFloat()
+        val installPercent = update.installProgress.toFloat()
+        // A streamed update is still being downloaded while it installs
+        val needsNetwork = state.isDownloading || state.isDownloadPaused ||
+                (state.isInstalling && update.isAvailableOnline && !state.isFullyDownloaded)
+        val holdReason = when {
+            needsNetwork && !networkState.isOnline ->
+                context.getString(R.string.check_your_internet_connection)
 
-            state.isDownloadPaused -> ProgressState.Determinate(
-                percent = update.progress.toFloat(),
-                downloadedSize = downloadedSize(update),
-                eta = "",
+            state.phase == UpdateOperationPhase.DOWNLOAD_ERROR ->
+                context.getString(R.string.download_paused_error_notification)
+
+            else -> null
+        }
+
+        val progress = when {
+            // Always a caption, or the text below would move once the download starts
+            state.isVerifying ||
+                    (state.isDownloading && update.status == UpdateStatus.STARTING) ->
+                ProgressState.Indeterminate(caption = fileSize)
+
+            state.isFinalizing -> ProgressState.Indeterminate(
+                caption = context.getString(R.string.finalizing_package),
             )
 
-            state.isVerifying || state.isFinalizing -> ProgressState.Indeterminate
+            state.isDownloading || state.isDownloadPaused -> progress(
+                percent = downloadPercent,
+                caption = listOfNotNull(
+                    context.getString(
+                        R.string.list_download_progress_newer,
+                        formatPercent(downloadPercent),
+                        fileSize,
+                    ),
+                    update.eta.takeIf { state.isDownloading && it > 0 }
+                        ?.let { StringUtil.formatETA(context, it * 1000).toString() },
+                ).joinToString(CAPTION_SEPARATOR),
+                isMoving = state.isDownloading,
+                holdReason = holdReason,
+            )
 
-            state.isInstalling -> ProgressState.Determinate(
-                percent = update.installProgress.toFloat(),
-                downloadedSize = "",
-                eta = "",
+            state.isInstalling -> progress(
+                percent = installPercent,
+                caption = formatPercent(installPercent),
+                isMoving = state.phase != UpdateOperationPhase.INSTALLATION_SUSPENDED,
+                holdReason = holdReason,
             )
 
             else -> null
@@ -174,7 +196,7 @@ class UpdateItemStateMapper(
                 update.version,
             ),
             status = state.titleRes?.let { context.getString(it) } ?: "",
-            fileSize = Formatter.formatShortFileSize(context, update.fileSize),
+            fileSize = fileSize,
             androidUpdateInfo = when {
                 update.osSdkLevel > DeviceInfoUtils.sdkLevel ->
                     context.getString(R.string.list_major_android_upgrade)
@@ -198,12 +220,25 @@ class UpdateItemStateMapper(
         )
     }
 
-    private fun downloadedSize(update: Update): String {
-        val downloaded = Formatter.formatShortFileSize(context, update.file?.length() ?: 0L)
-        val total = Formatter.formatShortFileSize(context, update.fileSize)
+    private fun progress(
+        percent: Float,
+        caption: String,
+        isMoving: Boolean,
+        holdReason: String?,
+    ) = ProgressState.Determinate(
+        percent = percent,
+        caption = if (holdReason != null) {
+            formatPercent(percent) + CAPTION_SEPARATOR + holdReason
+        } else {
+            caption
+        },
+        isMoving = isMoving && holdReason == null,
+        isOnHold = holdReason != null,
+    )
 
-        return context.getString(R.string.list_download_progress_newer, downloaded, total)
-    }
+    private fun formatPercent(percent: Float): String =
+        NumberFormat.getPercentInstance(StringUtil.getCurrentLocale(context))
+            .format(percent / 100.0)
 
     private data class ActionButtons(
         val primary: UpdateAction,

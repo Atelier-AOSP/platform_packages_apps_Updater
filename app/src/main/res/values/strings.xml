@@ -80,7 +80,6 @@
     <string name="verifying_update_title">Verifying system update…</string>
     <string name="update_paused_title">System update paused</string>
     <string name="action_download_install">Download and install</string>
-    <string name="downloading_installing_caption">Downloading and installing update</string>
     <string name="metered_warning_footnote">Downloading updates over a mobile network or metered Wi-Fi may cause additional charges.</string>
     <string name="changelog_loading">Loading recent changes…</string>
     <string name="changelog_failed">Recent changes are temporarily unavailable.</string>

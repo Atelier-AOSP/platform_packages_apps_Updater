@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -85,6 +84,8 @@ private val ButtonHeight = 56.dp
 private val ButtonPadding = 16.dp
 /** Buttons are 4 dp wider than text on each side. */
 private val ButtonMargin = HorizontalPadding - 4.dp
+/** Per second, as in the Google Play system update screen. The one of GMS stands still. */
+private val WaveSpeed = 30.dp
 
 @Composable
 fun SystemUpdateScreen(
@@ -199,10 +200,8 @@ fun SystemUpdateScreen(
 }
 
 @Composable
-private fun ColumnScope.UpdateDetails(item: UpdateItemState, changelogState: ChangelogState) {
-    item.progress?.let { progress ->
-        Column { UpdateProgress(progress) }
-    }
+private fun UpdateDetails(item: UpdateItemState, changelogState: ChangelogState) {
+    item.progress?.let { UpdateProgress(it) }
 
     val showsInstallInfo = item.progress == null &&
             item.actions.primary.type in setOf(
@@ -271,41 +270,44 @@ private fun ColumnScope.UpdateDetails(item: UpdateItemState, changelogState: Cha
 }
 
 @Composable
-private fun ColumnScope.UpdateProgress(progress: ProgressState) {
-    when (progress) {
-        is ProgressState.Determinate -> {
-            LinearWavyProgressIndicator(
+private fun UpdateProgress(progress: ProgressState) {
+    val isOnHold = progress is ProgressState.Determinate && progress.isOnHold
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(23.dp),
+    ) {
+        when (progress) {
+            is ProgressState.Determinate -> LinearWavyProgressIndicator(
                 progress = { progress.percent / 100f },
                 modifier = Modifier.fillMaxWidth(),
+                // Flat at both ends, and while nothing moves
+                amplitude = { if (progress.isMoving && it > 0.1f && it < 0.9f) 1f else 0f },
+                waveSpeed = WaveSpeed,
             )
-            val caption = listOf(progress.downloadedSize, progress.eta)
-                .filter { it.isNotEmpty() }
-                .joinToString(" • ")
-            if (caption.isNotEmpty()) {
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 12.dp),
-                )
-            }
-        }
 
-        ProgressState.Indeterminate -> {
-            LinearWavyProgressIndicator(
+            is ProgressState.Indeterminate -> LinearWavyProgressIndicator(
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                text = stringResource(R.string.downloading_installing_caption),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 12.dp),
+                wavelength = 30.dp,
+                waveSpeed = WaveSpeed,
             )
         }
+        Text(
+            text = progress.caption,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isOnHold) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            textAlign = TextAlign.Center,
+            // Reads out the reason, but not every percent
+            modifier = if (isOnHold) {
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            } else {
+                Modifier
+            },
+        )
     }
 }
 

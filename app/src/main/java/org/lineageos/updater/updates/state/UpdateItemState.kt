@@ -26,11 +26,16 @@ data class UpdateItemState(
 )
 
 sealed interface ProgressState {
+    /** Shown below the progress. */
+    val caption: String
+
     data class Determinate(
         val percent: Float,
-        val downloadedSize: String,
-        val eta: String,
+        override val caption: String,
+        val isMoving: Boolean,
+        /** Whether [caption] says what the update waits for. */
+        val isOnHold: Boolean = false,
     ) : ProgressState
 
-    data object Indeterminate : ProgressState
+    data class Indeterminate(override val caption: String) : ProgressState
 }
