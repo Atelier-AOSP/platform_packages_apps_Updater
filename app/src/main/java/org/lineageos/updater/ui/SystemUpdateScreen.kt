@@ -17,14 +17,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,9 +45,10 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -63,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.android.settingslib.spa.debug.UiModePreviews
 import com.android.settingslib.spa.framework.theme.SettingsTheme
@@ -76,14 +82,12 @@ import org.lineageos.updater.updates.state.UpdateItemState
 import org.lineageos.updater.util.StringUtil
 import java.util.Date
 
-private val ContentMaxWidth = 560.dp
-private val HorizontalPadding = 24.dp
 private val IconSize = 48.dp
 private val SectionSpacing = 24.dp
 private val ButtonHeight = 56.dp
 private val ButtonPadding = 16.dp
-/** Buttons are 4 dp wider than text on each side. */
-private val ButtonMargin = HorizontalPadding - 4.dp
+/** How much wider buttons are than text on each side. */
+private val ButtonOverhang = 4.dp
 /** Per second, as in the Google Play system update screen. The one of GMS stands still. */
 private val WaveSpeed = 30.dp
 
@@ -105,14 +109,80 @@ fun SystemUpdateScreen(
     changelogState: ChangelogState = ChangelogState.Idle,
     onUpdateAction: (UpdateAction) -> Unit = {},
 ) {
-    // The bottom bar only offers a check while no update is displayed.
+    // The button at the bottom only offers a check while no update is displayed.
     val showCheckButton = !isBusy && updateItem == null
+    val window = LocalWindowInfo.current.containerSize
+    val layout = with(LocalDensity.current) {
+        ScreenLayout.of(window.width.toDp().value.toInt(), window.height.toDp().value.toInt())
+    }
+    val margin = layout.margin.dp
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        topBar = {
+    @Composable
+    fun Content(
+        padding: PaddingValues,
+        modifier: Modifier,
+        header: @Composable () -> Unit = {},
+    ) {
+        if (isBusy) {
+            Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                UpdateCheckAnimation()
+            }
+            return
+        }
+
+        val scroll = rememberScrollState()
+        // The headline has to be visible when it changes
+        LaunchedEffect(headline) { scroll.scrollTo(0) }
+        Column(
+            modifier
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .padding(padding)
+        ) {
+            header()
+            Column(
+                modifier = Modifier.padding(bottom = SectionSpacing),
+                verticalArrangement = Arrangement.spacedBy(SectionSpacing),
+            ) {
+                supportingText?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (supportingTextIsError) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+                if (showDeviceInfo) DeviceInfoText()
+                if (lastCheckedTimestamp > 0) LastCheckedText(lastCheckedTimestamp)
+                updateItem?.let { UpdateDetails(it, changelogState) }
+            }
+        }
+    }
+
+    @Composable
+    fun Buttons(sides: PaddingValues) {
+        if (showCheckButton) {
+            CheckForUpdateButton(
+                enabled = canCheckForUpdates,
+                onClick = onCheckClick,
+                sides = sides,
+            )
+        } else if (!isBusy && updateItem != null) {
+            UpdateActionButtons(
+                item = updateItem,
+                onAction = onUpdateAction,
+                sides = sides,
+            )
+        }
+    }
+
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.safeDrawingPadding()) {
             SystemUpdateTopBar(
+                layout = layout,
                 onBackClick = onBackClick,
                 showCheckAction = !showCheckButton,
                 canCheckForUpdates = canCheckForUpdates,
@@ -122,78 +192,35 @@ fun SystemUpdateScreen(
                 updateOverflowActions = updateItem?.actions?.overflow ?: emptyList(),
                 onUpdateAction = onUpdateAction,
             )
-        },
-        bottomBar = {
-            if (showCheckButton) {
-                CheckForUpdateButton(
-                    enabled = canCheckForUpdates,
-                    onClick = onCheckClick,
-                )
-            } else if (!isBusy && updateItem != null) {
-                UpdateActionButtons(
-                    item = updateItem,
-                    onAction = onUpdateAction,
-                )
-            }
-        },
-    ) { paddingValues ->
-        if (isBusy) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(modifier = Modifier.widthIn(max = ContentMaxWidth)) {
-                    ScreenHeader(headline)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    UpdateCheckAnimation()
-                }
-            }
-            return@Scaffold
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(modifier = Modifier.widthIn(max = ContentMaxWidth)) {
-                ScreenHeader(headline)
-
-                Column(
-                    modifier = Modifier.padding(
-                        start = HorizontalPadding,
-                        // Text keeps more distance from the headline than progress does
-                        top = if (updateItem?.progress == null) 8.dp else 0.dp,
-                        end = HorizontalPadding,
-                        bottom = SectionSpacing,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(SectionSpacing),
-                ) {
-                    supportingText?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (supportingTextIsError) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        )
+            if (layout.hasTwoPanes) {
+                val gap = layout.gap.dp / 2
+                Row {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = margin, end = gap)
+                    ) {
+                        ScreenHeader(headline, layout)
                     }
-                    if (showDeviceInfo) DeviceInfoText()
-                    if (lastCheckedTimestamp > 0) LastCheckedText(lastCheckedTimestamp)
-                    updateItem?.let { UpdateDetails(it, changelogState) }
+                    Column(Modifier.weight(1f)) {
+                        Content(
+                            // As far down as the headline
+                            padding = PaddingValues(start = gap, top = 16.dp, end = margin),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Buttons(PaddingValues(start = gap, end = margin))
+                    }
                 }
+            } else {
+                val sides = PaddingValues(horizontal = margin)
+                if (isBusy) ScreenHeader(headline, layout, Modifier.padding(sides))
+                Content(sides, Modifier.weight(1f)) {
+                    ScreenHeader(headline, layout)
+                    // Text keeps more distance from the headline than progress does
+                    if (updateItem?.progress == null) Spacer(Modifier.height(8.dp))
+                }
+                Buttons(sides)
             }
         }
     }
@@ -315,6 +342,7 @@ private fun UpdateProgress(progress: ProgressState) {
 private fun UpdateActionButtons(
     item: UpdateItemState,
     onAction: (UpdateAction) -> Unit,
+    sides: PaddingValues,
 ) {
     val context = LocalContext.current
     val primary = item.actions.primary
@@ -329,52 +357,58 @@ private fun UpdateActionButtons(
     )
     val style = MaterialTheme.typography.titleMedium
 
-    Box(
-        modifier = Modifier
+    BoxWithConstraints(
+        Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = ButtonMargin)
-            .padding(top = 16.dp, bottom = 8.dp),
-        contentAlignment = Alignment.Center,
+            .buttonPadding(sides)
     ) {
-        BoxWithConstraints(Modifier.widthIn(max = ContentMaxWidth)) {
-            val spacing = 8.dp
-            val measurer = rememberTextMeasurer()
-            val textWidth = with(LocalDensity.current) {
-                buttons.maxOf { (_, label) ->
-                    measurer.measure(label, style, maxLines = 1).size.width
-                }.toDp()
-            }
-            val fits = textWidth <= (maxWidth - spacing) / 2 - ButtonPadding * 2
+        val spacing = 8.dp
+        val measurer = rememberTextMeasurer()
+        val textWidth = with(LocalDensity.current) {
+            buttons.maxOf { (_, label) ->
+                measurer.measure(label, style, maxLines = 1).size.width
+            }.toDp()
+        }
+        val fits = textWidth <= (maxWidth - spacing) / 2 - ButtonPadding * 2
 
-            if (buttons.size == 1 || fits) {
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                    buttons.forEach { (action, label) ->
-                        ActionButton(
-                            label = label,
-                            action = action,
-                            isPrimary = action == primary,
-                            onClick = { onAction(action) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+        if (buttons.size == 1 || fits) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                buttons.forEach { (action, label) ->
+                    ActionButton(
+                        label = label,
+                        action = action,
+                        isPrimary = action == primary,
+                        onClick = { onAction(action) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
-                    // The primary one comes first when reading from the top
-                    buttons.reversed().forEach { (action, label) ->
-                        ActionButton(
-                            label = label,
-                            action = action,
-                            isPrimary = action == primary,
-                            onClick = { onAction(action) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+                // The primary one comes first when reading from the top
+                buttons.reversed().forEach { (action, label) ->
+                    ActionButton(
+                        label = label,
+                        action = action,
+                        isPrimary = action == primary,
+                        onClick = { onAction(action) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Modifier.buttonPadding(sides: PaddingValues): Modifier {
+    val direction = LocalLayoutDirection.current
+    return padding(
+        start = sides.calculateStartPadding(direction) - ButtonOverhang,
+        top = 16.dp,
+        end = sides.calculateEndPadding(direction) - ButtonOverhang,
+        bottom = 8.dp,
+    )
 }
 
 @Composable
@@ -428,15 +462,20 @@ private fun ActionButton(
 }
 
 @Composable
-private fun ScreenHeader(headline: String) {
+private fun ScreenHeader(
+    headline: String,
+    layout: ScreenLayout,
+    modifier: Modifier = Modifier,
+) {
+    val style = MaterialTheme.typography.displaySmall
     Text(
         text = headline,
-        style = MaterialTheme.typography.displaySmall,
+        style = if (layout.isShort) style.copy(fontSize = 32.sp, lineHeight = 40.sp) else style,
         fontFamily = DisplaySmallEmphasizedFontFamily,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = HorizontalPadding, vertical = 16.dp)
+            .padding(vertical = 16.dp)
             .semantics {
                 heading()
                 // Reads out a change of state
@@ -447,6 +486,7 @@ private fun ScreenHeader(headline: String) {
 
 @Composable
 private fun SystemUpdateTopBar(
+    layout: ScreenLayout,
     onBackClick: () -> Unit,
     showCheckAction: Boolean,
     canCheckForUpdates: Boolean,
@@ -459,11 +499,11 @@ private fun SystemUpdateTopBar(
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val margin = layout.margin.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = HorizontalPadding, vertical = 8.dp),
+            .padding(start = margin, top = 8.dp, end = margin, bottom = 8.dp),
     ) {
         FilledTonalIconButton(
             onClick = onBackClick,
@@ -479,14 +519,21 @@ private fun SystemUpdateTopBar(
             )
         }
 
-        Icon(
-            imageVector = SystemUpdateIcon,
-            contentDescription = null,
+        // The icon belongs to the headline
+        Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .size(IconSize),
-            tint = MaterialTheme.colorScheme.primary,
-        )
+                .fillMaxWidth(if (layout.hasTwoPanes) 0.5f else 1f)
+                .padding(end = if (layout.hasTwoPanes) layout.gap.dp / 2 else 0.dp)
+                .align(Alignment.CenterStart),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = SystemUpdateIcon,
+                contentDescription = null,
+                modifier = Modifier.size(IconSize),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
 
         Box(modifier = Modifier.align(Alignment.CenterEnd)) {
             FilledTonalIconButton(
@@ -558,28 +605,20 @@ private fun SystemUpdateTopBar(
 private fun CheckForUpdateButton(
     enabled: Boolean,
     onClick: () -> Unit,
+    sides: PaddingValues,
 ) {
-    Box(
+    Button(
+        onClick = onClick,
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = ButtonMargin)
-            .padding(top = 16.dp, bottom = 8.dp),
-        contentAlignment = Alignment.Center,
+            .buttonPadding(sides)
+            .heightIn(min = ButtonHeight),
     ) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier
-                .widthIn(max = ContentMaxWidth)
-                .fillMaxWidth()
-                .heightIn(min = ButtonHeight),
-        ) {
-            Text(
-                text = stringResource(R.string.check_for_update),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
+        Text(
+            text = stringResource(R.string.check_for_update),
+            style = MaterialTheme.typography.titleMedium,
+        )
     }
 }
 
