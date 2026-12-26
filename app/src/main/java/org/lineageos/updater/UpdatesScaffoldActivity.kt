@@ -185,15 +185,13 @@ private fun UpdatesScaffoldContent(
             isPreparing = isPreparing,
             hasUpdateItems = updateItems.isNotEmpty(),
         ),
-        supportingText = when (checkUiState.displayedState) {
-            UpdatesCheckState.NoInternet ->
-                stringResource(R.string.check_your_internet_connection)
-
-            UpdatesCheckState.Error -> stringResource(R.string.updates_check_failed)
-            else -> null
-        },
-        supportingTextIsError = checkUiState.displayedState is UpdatesCheckState.NoInternet ||
-                checkUiState.displayedState is UpdatesCheckState.Error,
+        supportingText = getSupportingText(
+            updates = liveUpdates,
+            displayedCheckState = checkUiState.displayedState,
+            hasProgress = activeItem?.progress != null,
+        ),
+        supportingTextIsError =
+            liveUpdates.none { it.status == UpdateStatus.UPDATED_NEED_REBOOT },
         isBusy = isBusy,
         canCheckForUpdates = model.canCheckForUpdates,
         showDeviceInfo = isIdleAndEmpty,
@@ -242,8 +240,9 @@ private fun getHeadline(
     displayedCheckState is UpdatesCheckState.Checking ->
         stringResource(R.string.checking_for_update_title)
 
-    displayedCheckState is UpdatesCheckState.NoInternet ||
-            displayedCheckState is UpdatesCheckState.Error ->
+    // An update that was found before can still be shown
+    !hasUpdateItems && (displayedCheckState is UpdatesCheckState.NoInternet ||
+            displayedCheckState is UpdatesCheckState.Error) ->
         stringResource(R.string.updates_check_failed_title)
 
     updates.any { it.status == UpdateStatus.DOWNLOADING } ->
@@ -258,7 +257,37 @@ private fun getHeadline(
                 it.status == UpdateStatus.INSTALLATION_SUSPENDED
     } -> stringResource(R.string.update_paused_title)
 
+    updates.any { it.status == UpdateStatus.VERIFICATION_FAILED } ->
+        stringResource(R.string.verification_failed_notification)
+
     hasUpdateItems -> stringResource(R.string.update_available_title)
 
     else -> stringResource(R.string.system_up_to_date_title)
+}
+
+@Composable
+private fun getSupportingText(
+    updates: List<Update>,
+    displayedCheckState: UpdatesCheckState,
+    hasProgress: Boolean,
+): String? = when {
+    updates.any { it.status == UpdateStatus.UPDATED_NEED_REBOOT } ->
+        stringResource(R.string.update_restart_explanation)
+
+    updates.any { it.status == UpdateStatus.INSTALLATION_FAILED } ->
+        stringResource(R.string.update_failed_explanation)
+
+    // Said next to the progress
+    hasProgress -> null
+
+    updates.any { it.status == UpdateStatus.VERIFICATION_FAILED } ->
+        stringResource(R.string.verification_failed_explanation)
+
+    displayedCheckState is UpdatesCheckState.NoInternet ->
+        stringResource(R.string.check_your_internet_connection)
+
+    displayedCheckState is UpdatesCheckState.Error ->
+        stringResource(R.string.updates_check_failed)
+
+    else -> null
 }

@@ -79,6 +79,9 @@
     <string name="installing_update_title">Installing system update…</string>
     <string name="verifying_update_title">Verifying system update…</string>
     <string name="update_paused_title">System update paused</string>
+    <string name="update_restart_explanation">Restart your device to finish updating.</string>
+    <string name="update_failed_explanation">Something went wrong while installing. Your device still works as before.</string>
+    <string name="verification_failed_explanation">The update is damaged or isn\'t from a trusted source, so it wasn\'t installed.</string>
     <string name="action_download_install">Download and install</string>
     <string name="metered_warning_footnote">Downloading updates over a mobile network or metered Wi-Fi may cause additional charges.</string>
     <string name="changelog_loading">Loading recent changes…</string>

@@ -153,6 +153,8 @@ fun SystemUpdateScreen(
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
+                        // Different ones share a headline
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
                 if (showDeviceInfo) DeviceInfoText()
