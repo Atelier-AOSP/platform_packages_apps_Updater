@@ -10,38 +10,42 @@ package org.lineageos.updater.ui
 import android.content.Intent
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,9 +55,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
 import androidx.core.net.toUri
 import com.android.settingslib.spa.debug.UiModePreviews
 import com.android.settingslib.spa.framework.theme.SettingsTheme
@@ -70,7 +80,11 @@ import java.util.Date
 private val ContentMaxWidth = 560.dp
 private val HorizontalPadding = 24.dp
 private val IconSize = 48.dp
+private val SectionSpacing = 24.dp
 private val ButtonHeight = 56.dp
+private val ButtonPadding = 16.dp
+/** Buttons are 4 dp wider than text on each side. */
+private val ButtonMargin = HorizontalPadding - 4.dp
 
 @Composable
 fun SystemUpdateScreen(
@@ -154,51 +168,30 @@ fun SystemUpdateScreen(
             Column(modifier = Modifier.widthIn(max = ContentMaxWidth)) {
                 ScreenHeader(headline)
 
-                supportingText?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (supportingTextIsError) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(
-                            start = HorizontalPadding,
-                            top = 32.dp,
-                            end = HorizontalPadding,
-                        ),
-                    )
-                }
-
-                if (showDeviceInfo) {
-                    DeviceInfoText(
-                        modifier = Modifier.padding(
-                            start = HorizontalPadding,
-                            top = 32.dp,
-                            end = HorizontalPadding,
-                        ),
-                    )
-                }
-
-                if (lastCheckedTimestamp > 0) {
-                    LastCheckedText(
-                        timestampMillis = lastCheckedTimestamp,
-                        modifier = Modifier.padding(
-                            start = HorizontalPadding,
-                            top = 24.dp,
-                            end = HorizontalPadding,
-                        ),
-                    )
-                }
-
-                updateItem?.let { item ->
-                    UpdateDetails(
-                        item = item,
-                        changelogState = changelogState,
-                        modifier = Modifier.padding(horizontal = HorizontalPadding),
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
+                Column(
+                    modifier = Modifier.padding(
+                        start = HorizontalPadding,
+                        // Text keeps more distance from the headline than progress does
+                        top = if (updateItem?.progress == null) 8.dp else 0.dp,
+                        end = HorizontalPadding,
+                        bottom = SectionSpacing,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(SectionSpacing),
+                ) {
+                    supportingText?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (supportingTextIsError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                    if (showDeviceInfo) DeviceInfoText()
+                    if (lastCheckedTimestamp > 0) LastCheckedText(lastCheckedTimestamp)
+                    updateItem?.let { UpdateDetails(it, changelogState) }
                 }
             }
         }
@@ -206,81 +199,73 @@ fun SystemUpdateScreen(
 }
 
 @Composable
-private fun UpdateDetails(
-    item: UpdateItemState,
-    changelogState: ChangelogState,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        item.progress?.let { progress ->
-            UpdateProgress(progress)
+private fun ColumnScope.UpdateDetails(item: UpdateItemState, changelogState: ChangelogState) {
+    item.progress?.let { progress ->
+        Column { UpdateProgress(progress) }
+    }
+
+    val showsInstallInfo = item.progress == null &&
+            item.actions.primary.type in setOf(
+        UpdateActionType.START_DOWNLOAD,
+        UpdateActionType.START_INSTALL,
+    )
+    // The rest was there before installing
+    if (item.progress == null) {
+        Column {
+            Text(
+                text = "${item.buildVersion} - ${item.buildDate}",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = TitleMediumEmphasizedFontFamily,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (showsInstallInfo) {
+                if (item.securityUpdate.isNotEmpty()) {
+                    InfoLine(stringResource(R.string.list_security_update, item.securityUpdate))
+                }
+                if (item.fileSize.isNotEmpty()) {
+                    InfoLine(stringResource(R.string.list_update_size, item.fileSize))
+                }
+            }
         }
+    }
 
-        Text(
-            text = "${item.buildVersion} - ${item.buildDate}",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 32.dp),
+    when (changelogState) {
+        ChangelogState.Idle -> Unit
+        ChangelogState.Loading -> Text(
+            text = stringResource(R.string.changelog_loading),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-
-        when (changelogState) {
-            ChangelogState.Idle -> Unit
-            ChangelogState.Loading -> Text(
-                text = stringResource(R.string.changelog_loading),
+        ChangelogState.Error -> Text(
+            text = stringResource(R.string.changelog_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+        is ChangelogState.Loaded -> if (changelogState.markdown.isEmpty()) {
+            Text(
+                text = stringResource(R.string.changelog_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
             )
-            ChangelogState.Error -> Text(
-                text = stringResource(R.string.changelog_failed),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            is ChangelogState.Loaded -> if (changelogState.markdown.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.changelog_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            } else {
-                MarkdownText(
-                    markdown = changelogState.markdown,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
+        } else {
+            MarkdownText(markdown = changelogState.markdown)
         }
+    }
 
-        val showsInstallInfo = item.progress == null &&
-                item.actions.primary.type in setOf(
-            UpdateActionType.START_DOWNLOAD,
-            UpdateActionType.START_INSTALL,
-        )
-        if (showsInstallInfo) {
-            if (item.fileSize.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.list_update_size, item.fileSize),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-            }
-
-            Row(modifier = Modifier.padding(top = 24.dp)) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.metered_warning_footnote),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
+    if (showsInstallInfo) {
+        Row {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.metered_warning_footnote),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp),
+            )
         }
     }
 }
@@ -291,9 +276,7 @@ private fun ColumnScope.UpdateProgress(progress: ProgressState) {
         is ProgressState.Determinate -> {
             LinearWavyProgressIndicator(
                 progress = { progress.percent / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
             val caption = listOf(progress.downloadedSize, progress.eta)
                 .filter { it.isNotEmpty() }
@@ -312,9 +295,7 @@ private fun ColumnScope.UpdateProgress(progress: ProgressState) {
 
         ProgressState.Indeterminate -> {
             LinearWavyProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 text = stringResource(R.string.downloading_installing_caption),
@@ -340,37 +321,107 @@ private fun UpdateActionButtons(
         else -> primary.type.title(context)
     }
 
-    Column(
+    val buttons = listOfNotNull(
+        item.actions.secondary?.let { it to it.type.title(context) },
+        primary to primaryLabel,
+    )
+    val style = MaterialTheme.typography.titleMedium
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp, top = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = ButtonMargin)
+            .padding(top = 16.dp, bottom = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        item.actions.secondary?.let { secondary ->
-            TextButton(
-                onClick = { onAction(secondary) },
-                enabled = secondary.enabled,
-            ) {
-                Text(secondary.type.title(context))
+        BoxWithConstraints(Modifier.widthIn(max = ContentMaxWidth)) {
+            val spacing = 8.dp
+            val measurer = rememberTextMeasurer()
+            val textWidth = with(LocalDensity.current) {
+                buttons.maxOf { (_, label) ->
+                    measurer.measure(label, style, maxLines = 1).size.width
+                }.toDp()
             }
-            Spacer(modifier = Modifier.height(4.dp))
-        }
+            val fits = textWidth <= (maxWidth - spacing) / 2 - ButtonPadding * 2
 
-        Button(
-            onClick = { onAction(primary) },
-            enabled = primary.enabled,
-            modifier = Modifier
-                .widthIn(max = ContentMaxWidth)
-                .fillMaxWidth()
-                .height(ButtonHeight),
-            shape = RoundedCornerShape(ButtonHeight / 2),
-        ) {
-            Text(
-                text = primaryLabel,
-                style = MaterialTheme.typography.titleMedium,
-            )
+            if (buttons.size == 1 || fits) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    buttons.forEach { (action, label) ->
+                        ActionButton(
+                            label = label,
+                            action = action,
+                            isPrimary = action == primary,
+                            onClick = { onAction(action) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+                    // The primary one comes first when reading from the top
+                    buttons.reversed().forEach { (action, label) ->
+                        ActionButton(
+                            label = label,
+                            action = action,
+                            isPrimary = action == primary,
+                            onClick = { onAction(action) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    label: String,
+    action: UpdateAction,
+    isPrimary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val buttonModifier = modifier.heightIn(min = ButtonHeight)
+    val padding = PaddingValues(horizontal = ButtonPadding, vertical = 8.dp)
+    val content: @Composable RowScope.() -> Unit = {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+    }
+
+    when {
+        !isPrimary -> OutlinedButton(
+            onClick = onClick,
+            modifier = buttonModifier,
+            enabled = action.enabled,
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.primary,
+            ),
+            contentPadding = padding,
+            content = content,
+        )
+
+        // Nothing the user is expected to do
+        action.type == UpdateActionType.PAUSE_DOWNLOAD ||
+                action.type == UpdateActionType.PAUSE_INSTALL -> FilledTonalButton(
+            onClick = onClick,
+            modifier = buttonModifier,
+            enabled = action.enabled,
+            contentPadding = padding,
+            content = content,
+        )
+
+        else -> Button(
+            onClick = onClick,
+            modifier = buttonModifier,
+            enabled = action.enabled,
+            contentPadding = padding,
+            content = content,
+        )
     }
 }
 
@@ -381,11 +432,14 @@ private fun ScreenHeader(headline: String) {
         style = MaterialTheme.typography.displaySmall,
         fontFamily = DisplaySmallEmphasizedFontFamily,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(
-            start = HorizontalPadding,
-            top = 20.dp,
-            end = HorizontalPadding,
-        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HorizontalPadding, vertical = 16.dp)
+            .semantics {
+                heading()
+                // Reads out a change of state
+                liveRegion = LiveRegionMode.Polite
+            },
     )
 }
 
@@ -448,6 +502,8 @@ private fun SystemUpdateTopBar(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
+                // The default blends into the screen in the dark, where shadows don't show
+                containerColor = MaterialTheme.colorScheme.surfaceBright,
             ) {
                 if (showCheckAction) {
                     DropdownMenuItem(
@@ -505,7 +561,8 @@ private fun CheckForUpdateButton(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp, top = 8.dp),
+            .padding(horizontal = ButtonMargin)
+            .padding(top = 16.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Button(
@@ -514,8 +571,7 @@ private fun CheckForUpdateButton(
             modifier = Modifier
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
-                .height(ButtonHeight),
-            shape = RoundedCornerShape(ButtonHeight / 2),
+                .heightIn(min = ButtonHeight),
         ) {
             Text(
                 text = stringResource(R.string.check_for_update),

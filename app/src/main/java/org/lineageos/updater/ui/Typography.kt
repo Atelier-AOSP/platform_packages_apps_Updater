@@ -16,3 +16,10 @@ internal val DisplaySmallEmphasizedFontFamily = FontFamily(
         weight = FontWeight.Medium,
     ),
 )
+
+internal val TitleMediumEmphasizedFontFamily = FontFamily(
+    Font(
+        familyName = DeviceFontFamilyName("variable-title-medium-emphasized"),
+        weight = FontWeight.Medium,
+    ),
+)
